@@ -10,10 +10,10 @@
 ## Git 安装
 
 ```sh
-git clone https://github.com/over04/obsidian-mermaid-layout.git
-cd obsidian-mermaid-layout
+git clone https://github.com/over04/obsidian-mermaid-tools.git
+cd obsidian-mermaid-tools
 npm ci
 npm run build
 ```
 
-将 `main.js`、`manifest.json`、`styles.css` 放进 Obsidian 库的 `.obsidian/plugins/obsidian-mermaid-layout/`，在「第三方插件」中启用 **Mermaid Tools**。也可从 [Actions](https://github.com/over04/obsidian-mermaid-layout/actions) 下载构建产物。
+将 `main.js`、`manifest.json`、`styles.css` 放进 Obsidian 库的 `.obsidian/plugins/obsidian-mermaid-layout/`，在「第三方插件」中启用 **Mermaid Tools**。也可从 [Actions](https://github.com/over04/obsidian-mermaid-tools/actions) 下载构建产物。
