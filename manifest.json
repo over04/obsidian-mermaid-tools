@@ -1,9 +1,9 @@
 {
   "id": "obsidian-mermaid-layout",
-  "name": "Mermaid Layout",
+  "name": "Mermaid Tools",
   "version": "0.1.0",
   "minAppVersion": "1.8.0",
-  "description": "Orthogonal Mermaid flowcharts with the current Obsidian theme.",
+  "description": "Orthogonal Mermaid flowcharts and fullscreen zoom with the current Obsidian theme.",
   "author": "over04",
   "authorUrl": "https://github.com/over04",
   "isDesktopOnly": false

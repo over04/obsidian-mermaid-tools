@@ -1,7 +1,7 @@
 {
-  "name": "obsidian-mermaid-layout",
+  "name": "obsidian-mermaid-tools",
   "version": "0.1.0",
-  "description": "Orthogonal Mermaid flowcharts with Obsidian theme colors",
+  "description": "Orthogonal Mermaid flowcharts and fullscreen zoom with Obsidian theme colors",
   "main": "main.js",
   "scripts": {
     "test": "node tests/render.test.mjs && node tests/viewer.test.mjs",
