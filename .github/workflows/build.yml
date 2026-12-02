@@ -3,7 +3,7 @@ name: Build plugin
 on:
   push:
     branches: [main]
-    paths: [manifest.json, package-lock.json, src/**, scripts/**, styles.css, tests/**, .github/workflows/build.yml]
+    paths: [manifest.json, package.json, package-lock.json, src/**, scripts/**, styles.css, tests/**, .github/workflows/build.yml]
   workflow_dispatch:
 
 permissions:

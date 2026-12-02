@@ -1,6 +1,7 @@
 import { MarkdownRenderChild, MarkdownView, Plugin, loadMermaid } from 'obsidian';
 import { isFlowchart, mountSvg, readPalette, renderGraph } from './render';
 import { liveExtension } from './live';
+import { enableViewer } from './viewer';
 
 let nativeId = 0;
 type Refreshable = () => void;
@@ -63,6 +64,16 @@ export default class MermaidLayout extends Plugin {
   private readonly themeListeners = new Set<Refreshable>();
 
   onload(): void {
+    this.register(enableViewer(document));
+    const popouts = new Map<Window, () => void>();
+    this.registerEvent(this.app.workspace.on('window-open', (_workspaceWindow, win) => {
+      if (!popouts.has(win)) popouts.set(win, enableViewer(win.document));
+    }));
+    this.registerEvent(this.app.workspace.on('window-close', (_workspaceWindow, win) => {
+      popouts.get(win)?.();
+      popouts.delete(win);
+    }));
+    this.register(() => { for (const dispose of popouts.values()) dispose(); });
     this.registerMarkdownPostProcessor((container, ctx) => {
       for (const code of Array.from(container.querySelectorAll('pre > code.language-mermaid'))) {
         const source = code.textContent?.replace(/\n$/, '') ?? '';

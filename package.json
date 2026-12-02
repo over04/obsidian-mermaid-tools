@@ -4,7 +4,7 @@
   "description": "Orthogonal Mermaid flowcharts with Obsidian theme colors",
   "main": "main.js",
   "scripts": {
-    "test": "node tests/render.test.mjs",
+    "test": "node tests/render.test.mjs && node tests/viewer.test.mjs",
     "build": "node scripts/build.mjs",
     "check": "tsc --noEmit"
   },
