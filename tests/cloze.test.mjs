@@ -50,18 +50,17 @@ try {
   assert.equal(await inline.filter({ hasText: '硬件' }).count(), 1);
   assert.equal(await inline.nth(0).getAttribute('aria-pressed'), 'false');
   const edge = page.locator('main .edgeLabel .oml-cloze-button');
-  const edgePaint = () => edge.locator('.oml-cloze-mask').evaluate(rect => {
-    const style = getComputedStyle(rect);
-    return { fill: style.fill, opacity: style.opacity, visible: style.visibility };
+  const edgePaint = () => inline.nth(0).evaluate(button => {
+    const hit = getComputedStyle(button.querySelector('.oml-cloze-mask'));
+    const line = getComputedStyle(button.querySelector('.oml-cloze-line'));
+    return { hit: hit.fill, line: line.visibility, stroke: line.stroke };
   });
   const hiddenPaint = await edgePaint();
+  assert.match(hiddenPaint.hit, /rgba\(0, 0, 0, 0\)|transparent/);
+  assert.equal(hiddenPaint.line, 'visible');
+  assert.notEqual(hiddenPaint.stroke, 'none');
   await inline.nth(0).tap();
-  const revealedPaint = await edgePaint();
-  if (process.env.DEBUG_RENDER) console.log({ hiddenPaint, revealedPaint });
-  assert.equal(hiddenPaint.fill, 'rgb(136, 136, 136)');
-  assert.equal(hiddenPaint.opacity, '1');
-  assert.equal(revealedPaint.fill, 'rgba(0, 0, 0, 0)');
-  assert.equal(revealedPaint.visible, 'visible', 'The answer can still be tapped after reveal');
+  assert.equal((await edgePaint()).line, 'hidden');
   assert.equal(await inline.nth(0).getAttribute('aria-pressed'), 'true');
   assert.equal(await inline.nth(2).getAttribute('aria-pressed'), 'false');
   assert.equal(await dialog.count(), 0, 'A cloze tap must never open fullscreen');
@@ -90,6 +89,36 @@ try {
   assert.equal(await full.count(), 0);
   assert.equal(await inline.count(), 0);
   assert.equal(await page.locator('.oml-cloze-concealed').count(), 0);
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  await page.evaluate(() => {
+    window.shared.enabled = true;
+    window.shared.hidden = true;
+    window.change();
+    const theme = document.createElement('style');
+    theme.textContent = 'svg svg *, .oml-flowchart svg *, .oml-viewer svg * { pointer-events: none !important; } .markdown-preview-view .oml-flowchart svg .oml-cloze-button > .oml-cloze-mask, .oml-viewer .oml-viewer-stage svg .oml-cloze-button > .oml-cloze-mask { pointer-events: none !important; }';
+    document.head.append(theme);
+    document.addEventListener('click', event => { if (event.target.closest?.('.oml-flowchart, .oml-viewer-stage')) event.stopImmediatePropagation(); }, true);
+  });
+  const mouseToggle = async button => {
+    const mask = button.locator('.oml-cloze-mask');
+    await mask.scrollIntoViewIfNeeded();
+    const box = await mask.boundingBox();
+    assert.ok(box?.width);
+    if (process.env.DEBUG_RENDER) console.log({box, viewport:page.viewportSize(), hit: await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.outerHTML.slice(0,150),[box.x+box.width/2, box.y+box.height/2])});
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+  };
+  await mouseToggle(inline.nth(0));
+  assert.equal(await inline.nth(0).getAttribute('aria-pressed'), 'true', 'A real mouse click works without SVG hit events');
+  await page.evaluate(() => { window.change('test.md', 'availability'); });
+  assert.equal(await inline.nth(0).getAttribute('aria-pressed'), 'true', 'Metadata refresh does not erase an individual reveal');
+  const ui = await page.locator('main .node rect.label-container').first().boundingBox();
+  await page.mouse.click(ui.x + 4, ui.y + 4);
+  await dialog.waitFor();
+  await dialog.getByRole('button',{name:'Zoom in'}).click();
+  await mouseToggle(full.nth(0));
+  assert.equal(await full.nth(0).getAttribute('aria-pressed'), 'false', 'A real mouse click works after fullscreen zoom');
+  assert.equal(await inline.nth(0).getAttribute('aria-pressed'), 'false');
   console.log('PASS: Mermaid node and edge cloze layout, hints, mobile taps, fullscreen sync, drag, keyboard and bridge state');
 } finally {
   await browser.close();

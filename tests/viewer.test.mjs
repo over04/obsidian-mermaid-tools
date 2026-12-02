@@ -50,10 +50,10 @@ try {
   const markerId = await cloned.locator('marker').getAttribute('id');
   assert.equal(reference, `url(#${markerId})`);
   assert.equal(await cloned.locator('.themed').evaluate(el => getComputedStyle(el).fill), 'rgb(54, 43, 52)');
-  await cloned.locator('a rect').click();
-  assert.equal(await desktop.evaluate(() => window.linkClicks), 2, 'Viewer links retain note handlers');
   const stage = dialog(desktop).locator('.oml-viewer-stage');
   assert.equal(await stage.evaluate(el => document.activeElement === el), true);
+  await cloned.locator('a rect').click();
+  assert.equal(await desktop.evaluate(() => window.linkClicks), 2, 'Viewer links retain note handlers');
   const before = await transform(desktop);
   await desktop.mouse.move(335, 245);
   await desktop.mouse.wheel(0, -100);

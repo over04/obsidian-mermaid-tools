@@ -1,4 +1,4 @@
-import { activateCloze, bindClozeCopy, clozeTarget } from './cloze';
+import { activateCloze, bindClozeCopy, clozeAtPoint, clozeTarget } from './cloze';
 
 type Point = { x: number; y: number };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -173,10 +173,15 @@ class Viewer {
     this.finished();
   }
 
+  hitCloze(event: Event, point?: { clientX: number; clientY: number }) {
+    const target = closestTarget(event);
+    if (!target || !this.stage.contains(target)) return;
+    return clozeTarget(target) ?? (point && clozeAtPoint(this.content.querySelector('svg'), point.clientX, point.clientY));
+  }
+
   activateCloze(event: Event) {
-    if (this.suppressClick && !(event.type === 'click' && (event as MouseEvent).detail === 0)) return false;
-    const target = clozeTarget(closestTarget(event));
-    return !!target && this.stage.contains(target) && toggleCloze(event, target);
+    const target = this.hitCloze(event);
+    return !!target && toggleCloze(event, target);
   }
 
   private localPoint(event: MouseEvent): Point {
@@ -298,15 +303,57 @@ export function enableViewer(doc: Document): () => void {
     event.stopPropagation();
     viewer = new Viewer(svg, () => { viewer = undefined; });
   };
+  type ClientPoint = { clientX: number; clientY: number };
+  const capture = doc.defaultView ?? doc;
+  const inlineCloze = (event: Event, point?: ClientPoint) => {
+    const target = closestTarget(event);
+    const wrapper = target?.closest(host);
+    // A registered interactive label is the capability. Live Preview labels are passive.
+    return clozeTarget(target) ?? (point && wrapper && clozeAtPoint(
+      wrapper.querySelector<SVGSVGElement>(':scope > svg'), point.clientX, point.clientY)) ?? undefined;
+  };
+  const hit = (event: Event, point?: ClientPoint) =>
+    viewer ? viewer.hitCloze(event, point) : inlineCloze(event, point);
+  let pointer: { id: number; x: number; y: number; target: Element; moved: boolean } | undefined;
+  let consumed: { x: number; y: number; time: number } | undefined;
+  const remember = (event: Event, point: ClientPoint) => {
+    consumed = { x: point.clientX, y: point.clientY, time: event.timeStamp };
+  };
+  const modifier = (event: MouseEvent) => event.altKey || event.shiftKey || event.metaKey || event.ctrlKey;
+  const press = (event: PointerEvent) => {
+    if (event.pointerType === 'touch' || event.button !== 0 || modifier(event)) return;
+    consumed = undefined;
+    const target = hit(event, event);
+    pointer = target ? { id: event.pointerId, x: event.clientX, y: event.clientY, target, moved: false } : undefined;
+  };
+  const travel = (event: PointerEvent) => {
+    if (pointer?.id === event.pointerId && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) >= 5)
+      pointer.moved = true;
+  };
+  const release = (event: PointerEvent) => {
+    if (!pointer || pointer.id !== event.pointerId) return;
+    travel(event);
+    const previous = pointer;
+    pointer = undefined;
+    remember(event, event);
+    if (!previous.moved && !modifier(event) && hit(event, event) === previous.target) activateCloze(previous.target);
+    // Don't stop pointerup: the fullscreen viewer still has to release pointer capture.
+  };
+  const abort = (event: PointerEvent) => { if (pointer?.id === event.pointerId) pointer = undefined; };
   const click = (event: MouseEvent) => {
-    if (event.button !== 0 || event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return;
-    if (!viewer && toggleCloze(event, inlineCloze(event))) return;
+    if (event.button !== 0 || modifier(event)) return;
+    if (event.detail !== 0 && consumed && event.timeStamp - consumed.time >= 0 &&
+        event.timeStamp - consumed.time < 550 && Math.hypot(event.clientX - consumed.x, event.clientY - consumed.y) < 12) {
+      consumed = undefined;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    // Fullscreen mouse/pen events are handled on pointerup. The stage still owns
+    // its click fallback and drag guard, including non-cloze links.
+    if (!viewer && toggleCloze(event, hit(event, event))) return;
     const svg = getDiagram(event);
     if (svg) open(event, svg);
-  };
-  const inlineCloze = (event: Event) => {
-    const target = clozeTarget(closestTarget(event));
-    return target?.closest('.markdown-preview-view') ? target : undefined;
   };
   const key = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -317,7 +364,7 @@ export function enableViewer(doc: Document): () => void {
   // a stationary, single-contact tap, cancelling native handling only then.
   const start = (event: TouchEvent) => {
     const first = event.touches[0];
-    const target = event.touches.length === 1 && (viewer ? clozeTarget(closestTarget(event)) : inlineCloze(event) ?? getDiagram(event));
+    const target = event.touches.length === 1 && (hit(event, first) ?? (!viewer && getDiagram(event)));
     touch = target ? { id: first.identifier, x: first.clientX, y: first.clientY, startTime: event.timeStamp, target } : undefined;
   };
   const stay = (point: Touch | undefined) => !!point && !!touch &&
@@ -331,22 +378,30 @@ export function enableViewer(doc: Document): () => void {
       event.timeStamp - touch.startTime <= 500 && stay(event.changedTouches[0]) ? touch.target : undefined;
     cancel();
     if (!candidate) return;
-    if (viewer) {
-      if (clozeTarget(closestTarget(event)) === candidate) viewer.activateCloze(event);
-    } else if (inlineCloze(event) === candidate) toggleCloze(event, candidate);
-    else {
+    const point = event.changedTouches[0];
+    if (hit(event, point) === candidate) {
+      if (toggleCloze(event, candidate)) remember(event, point);
+    } else if (!viewer) {
       const svg = getDiagram(event);
       if (svg === candidate) open(event, svg);
     }
   };
-  doc.addEventListener('click', click, true);
+  capture.addEventListener('pointerdown', press as EventListener, true);
+  capture.addEventListener('pointermove', travel as EventListener, true);
+  capture.addEventListener('pointerup', release as EventListener, true);
+  capture.addEventListener('pointercancel', abort as EventListener, true);
+  capture.addEventListener('click', click as EventListener, true);
   doc.addEventListener('keydown', key, true);
   doc.addEventListener('touchstart', start, { capture: true, passive: true });
   doc.addEventListener('touchmove', move, { capture: true, passive: true });
   doc.addEventListener('touchcancel', cancel, true);
   doc.addEventListener('touchend', end, { capture: true, passive: false });
   return () => {
-    doc.removeEventListener('click', click, true);
+    capture.removeEventListener('pointerdown', press as EventListener, true);
+    capture.removeEventListener('pointermove', travel as EventListener, true);
+    capture.removeEventListener('pointerup', release as EventListener, true);
+    capture.removeEventListener('pointercancel', abort as EventListener, true);
+    capture.removeEventListener('click', click as EventListener, true);
     doc.removeEventListener('keydown', key, true);
     doc.removeEventListener('touchstart', start, true);
     doc.removeEventListener('touchmove', move, true);

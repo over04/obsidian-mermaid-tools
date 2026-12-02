@@ -41,6 +41,20 @@ export function activateCloze(target: Element | null | undefined) {
   return button ? buttons.get(button)?.() === true : false;
 }
 
+/** Resolve SVG label hits even when the host or a theme retargets the pointer to the SVG. */
+export function clozeAtPoint(svg: SVGSVGElement | null | undefined, x: number, y: number) {
+  if (!svg || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  const binding = bindings.get(svg);
+  if (!binding) return;
+  const candidates = binding.parts.flatMap(({ mask }) => {
+    if (!clozeTarget(mask)) return [];
+    const area = mask.querySelector('.oml-cloze-mask')?.getBoundingClientRect();
+    if (!area?.width || !area.height || x < area.left || x > area.right || y < area.top || y > area.bottom) return [];
+    return [{ mask, distance: Math.hypot(x - (area.left + area.width / 2), y - (area.top + area.height / 2)) }];
+  });
+  return candidates.sort((a, b) => a.distance - b.distance)[0]?.mask;
+}
+
 export class DiagramCloze {
   private baseline: BridgeState = { enabled: false, hidden: false };
   private readonly overrides = new Map<number, boolean>();
@@ -50,17 +64,18 @@ export class DiagramCloze {
   constructor(private readonly doc: Document, private readonly sourcePath: string) {}
 
   private change = (event: Event) => {
-    const { sourcePath } = (event as CustomEvent<{ sourcePath?: string | null }>).detail ?? {};
+    const { sourcePath, reason } = (event as CustomEvent<{ sourcePath?: string | null; reason?: string }>).detail ?? {};
     if (sourcePath != null && sourcePath !== this.sourcePath) return;
-    this.overrides.clear();
-    this.refresh();
+    this.refresh(reason !== 'availability');
   };
 
-  private refresh() {
+  private refresh(reset = false) {
     const detail: { sourcePath: string; state?: BridgeState } = { sourcePath: this.sourcePath };
     const EventCtor = this.doc.defaultView?.CustomEvent ?? CustomEvent;
     this.doc.dispatchEvent(new EventCtor(queryEvent, { detail }));
-    this.baseline = { enabled: detail.state?.enabled === true, hidden: detail.state?.hidden === true };
+    const next = { enabled: detail.state?.enabled === true, hidden: detail.state?.hidden === true };
+    if (reset || next.enabled !== this.baseline.enabled || next.hidden !== this.baseline.hidden) this.overrides.clear();
+    this.baseline = next;
     for (const parts of this.groups) this.paint(parts);
   }
 
@@ -86,9 +101,10 @@ export class DiagramCloze {
     }
   }
 
-  attach(svg: SVGSVGElement, parts: Part[]): () => void {
+  attach(svg: SVGSVGElement, parts: Part[], passive = false): () => void {
     if (!parts.length) return () => {};
     bindings.set(svg, { controller: this, parts });
+    if (passive) return () => { if (bindings.get(svg)?.parts === parts) bindings.delete(svg); };
     this.groups.add(parts);
     for (const { mask, id } of parts) buttons.set(mask, () => {
       if (!this.baseline.enabled) return false;
@@ -120,11 +136,13 @@ export function bindClozeCopy(source: SVGSVGElement, copy: SVGSVGElement, origin
   return binding.controller.attach(copy, binding.parts.flatMap(({ answer, mask, ...rest }) => {
     const copiedAnswer = copies.get(answer) as SVGTSpanElement | undefined;
     const copiedMask = copies.get(mask) as SVGGElement | undefined;
+    copiedMask?.classList.remove('oml-cloze-editing');
+    copiedMask?.removeAttribute('aria-hidden');
     return copiedAnswer && copiedMask ? [{ ...rest, answer: copiedAnswer, mask: copiedMask }] : [];
   }));
 }
 
-export function enhanceCloze(svg: SVGSVGElement, labels: LabelState[], controller: DiagramCloze): () => void {
+export function enhanceCloze(svg: SVGSVGElement, labels: LabelState[], controller?: DiagramCloze, passive = !controller): () => void {
   if (!labels.length) return () => {};
   if (!svg.getBoundingClientRect().width) {
     // Reading view may insert its section in a hidden tab or collapsed callout.
@@ -134,7 +152,7 @@ export function enhanceCloze(svg: SVGSVGElement, labels: LabelState[], controlle
     const observer = new Resize(() => {
       if (!svg.getBoundingClientRect().width) return;
       observer.disconnect();
-      dispose = enhanceCloze(svg, labels, controller);
+      dispose = enhanceCloze(svg, labels, controller, passive);
     });
     observer.observe(svg);
     return () => { observer.disconnect(); dispose?.(); };
@@ -201,11 +219,14 @@ export function enhanceCloze(svg: SVGSVGElement, labels: LabelState[], controlle
       mask.dataset.omlFirst = String(first);
       const hint = first ? labels[id].hint : undefined;
       const cover = doc.createElementNS(ns, 'path');
-      const r = Math.min(3, box.height / 5, box.width / 4);
-      // Mermaid gives edgeLabel rect an ID-scoped fill and opacity; use a separate path.
       cover.classList.add('oml-cloze-mask');
-      cover.setAttribute('d', `M${left + r} ${top}H${right - r}q${r} 0 ${r} ${r}V${bottom - r}q0 ${r} ${-r} ${r}H${left + r}q${-r} 0 ${-r} ${-r}V${top + r}q0 ${-r} ${r} ${-r}Z`);
-      mask.append(cover);
+      const pad = 2;
+      cover.setAttribute('d', `M${left - pad} ${top - pad}H${right + pad}V${bottom + pad}H${left - pad}Z`);
+      // A separate hit area keeps the full label clickable without painting a box.
+      const underline = doc.createElementNS(ns, 'path');
+      underline.classList.add('oml-cloze-line');
+      underline.setAttribute('d', `M${left} ${bottom + 1}H${right}`);
+      mask.append(cover, underline);
       if (hint) {
         const label = doc.createElementNS(ns, 'text');
         label.classList.add('oml-cloze-hint');
@@ -232,9 +253,13 @@ export function enhanceCloze(svg: SVGSVGElement, labels: LabelState[], controlle
           if (label.getComputedTextLength() > limit) label.remove();
         }
       } else layer.append(mask);
+      if (passive) {
+        mask.classList.add('oml-cloze-editing');
+        mask.setAttribute('aria-hidden', 'true');
+      }
       const name = (zh ? '切换填空' : 'Toggle cloze') + (labels[id].hint ? ': ' + labels[id].hint : '');
       parts.push({ answer, mask, id, name });
     }
   }
-  return controller.attach(svg, parts);
+  return controller?.attach(svg, parts, passive) ?? (() => {});
 }

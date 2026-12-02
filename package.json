@@ -4,7 +4,7 @@
   "description": "Orthogonal Mermaid flowcharts and fullscreen zoom with Obsidian theme colors",
   "main": "main.js",
   "scripts": {
-    "test": "node tests/render.test.mjs && node tests/viewer.test.mjs && node tests/cloze.test.mjs",
+    "test": "node tests/render.test.mjs && node tests/viewer.test.mjs && node tests/cloze.test.mjs && node tests/compound.test.mjs",
     "build": "node scripts/build.mjs",
     "check": "tsc --noEmit"
   },

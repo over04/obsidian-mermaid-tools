@@ -13,6 +13,11 @@
   margin-inline: auto;
 }
 
+/* Keep both borders of wide, explicitly connected subgraphs in view. */
+.oml-flowchart > svg[data-oml-compound] {
+  width: min(100%, var(--oml-chart-width, 100%));
+}
+
 @media print {
   .oml-flowchart { overflow: visible; }
   .oml-flowchart > svg { width: min(100%, var(--oml-chart-width, 100%)); }
@@ -96,16 +101,24 @@ dialog.oml-viewer[open] { display: flex; flex-direction: column; }
   .oml-viewer-controls button { min-height: 44px; min-width: 44px; }
 }
 
-.oml-cloze-concealed { visibility: hidden; }
+.oml-cloze-concealed { visibility: hidden !important; }
 .oml-cloze-disabled { display: none; }
 .oml-cloze-button { cursor: pointer; touch-action: manipulation; }
 .oml-cloze-button > .oml-cloze-mask {
-  fill: var(--background-modifier-border, #888);
-  stroke: var(--text-muted, #777);
-  stroke-width: .5px;
-  pointer-events: all;
+  fill: transparent !important;
+  stroke: none !important;
+  pointer-events: all !important;
 }
-.oml-cloze-button.oml-cloze-revealed > .oml-cloze-mask { fill: transparent; stroke: transparent; }
+.oml-cloze-button > .oml-cloze-line {
+  fill: none !important;
+  stroke: var(--cloze-underline-color, var(--text-normal, currentColor)) !important;
+  stroke-width: var(--cloze-underline-width, 1px);
+  pointer-events: none;
+}
+.oml-cloze-button.oml-cloze-revealed > .oml-cloze-line,
 .oml-cloze-button.oml-cloze-revealed > .oml-cloze-hint { visibility: hidden; }
 .oml-cloze-button > .oml-cloze-hint { fill: var(--text-normal, currentColor); pointer-events: none; }
-.oml-cloze-button:focus-visible > .oml-cloze-mask { stroke: var(--interactive-accent, currentColor); stroke-width: 1.5px; }
+.oml-cloze-button:focus-visible > .oml-cloze-line { visibility: visible; stroke: var(--interactive-accent, currentColor) !important; }
+.oml-cloze-editing { cursor: inherit; }
+.oml-cloze-editing > .oml-cloze-mask { pointer-events: none !important; }
+.oml-cloze-editing > .oml-cloze-hint { opacity: 0; }

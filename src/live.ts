@@ -1,5 +1,6 @@
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
-import { prepareCloze } from './cloze';
+import { editorInfoField } from 'obsidian';
+import { DiagramCloze, enhanceCloze, prepareCloze } from './cloze';
 import { isFlowchart, mountSvg, readPalette, renderGraph } from './render';
 
 export interface GraphFence { from: number; to: number; source: string }
@@ -38,7 +39,7 @@ export function graphFences(text: string): GraphFence[] {
 
 export type ThemeListeners = Set<() => void>;
 const nativeWidget = '.cm-preview-code-block.cm-lang-mermaid';
-interface Rendered { output: HTMLElement; source: string; palette: string; id: number }
+interface Rendered { output: HTMLElement; source: string; palette: string; id: number; dispose?: () => void }
 
 export function liveExtension(themeListeners: ThemeListeners) {
   return ViewPlugin.fromClass(class {
@@ -78,6 +79,7 @@ export function liveExtension(themeListeners: ThemeListeners) {
     private remove(widget: HTMLElement): void {
       const existing = this.nodes.get(widget);
       this.nodes.delete(widget);
+      existing?.dispose?.();
       existing?.output.remove();
       widget.classList.remove('oml-live-ready');
     }
@@ -98,11 +100,17 @@ export function liveExtension(themeListeners: ThemeListeners) {
           const output = existing?.output ?? widget.ownerDocument.createElement('div');
           output.classList.add('oml-live-output', 'oml-flowchart');
           const id = ++this.count;
-          this.nodes.set(widget, { output, source: block.source, palette: key, id });
-          void renderGraph(prepareCloze(block.source).source, palette).then(svg => {
+          const next: Rendered = { output, source: block.source, palette: key, id, dispose: existing?.dispose };
+          this.nodes.set(widget, next);
+          const cloze = prepareCloze(block.source, true);
+          void renderGraph(cloze.source, palette).then(svg => {
             if (this.destroyed || this.nodes.get(widget)?.id !== id || !this.view.contentDOM.contains(widget)) return;
-            mountSvg(output, svg);
+            next.dispose?.();
+            const diagram = mountSvg(output, svg);
             if (!output.isConnected) widget.append(output);
+            const path = editorInfoField && this.view.state.field(editorInfoField, false)?.file?.path;
+            const controller = path && cloze.labels.length ? new DiagramCloze(diagram.ownerDocument, path) : undefined;
+            next.dispose = enhanceCloze(diagram, cloze.labels, controller, true);
             widget.classList.add('oml-live-ready');
             this.view.requestMeasure();
           }).catch(() => {

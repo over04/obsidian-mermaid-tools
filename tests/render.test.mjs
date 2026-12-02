@@ -9,6 +9,7 @@ const script = await build({
     export { isFlowchart, readPalette, renderGraph, mountSvg } from './src/render.ts';
     export { liveExtension, graphFences } from './src/live.ts';
     export { default as MermaidTools } from './src/main.ts';
+    export { editorInfoField } from 'obsidian';
     export { EditorView, Decoration, WidgetType } from '@codemirror/view';
     export { EditorState } from '@codemirror/state';
   `, resolveDir: process.cwd(), loader: 'ts' },
@@ -17,7 +18,9 @@ const script = await build({
     name: 'obsidian-test-host',
     setup(build) {
       build.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'test-host' }));
-      build.onLoad({ filter: /.*/, namespace: 'test-host' }, () => ({ contents: `
+      build.onLoad({ filter: /.*/, namespace: 'test-host' }, () => ({ resolveDir: process.cwd(), contents: `
+        import { StateField } from '@codemirror/state';
+        export const editorInfoField = StateField.define({ create: () => ({file:{path:'fixture.md'}}), update: value => value });
         export class MarkdownRenderChild { constructor(el) { this.containerEl = el; } }
         export class MarkdownView {}
         export class Plugin {
@@ -41,7 +44,7 @@ try {
     --text-normal:#26231e; --text-muted:#766e62; --font-text:Georgia, serif; background:var(--background-primary); }
   body.theme-dark { --background-primary:#201e21; --background-secondary:#362b34; --background-modifier-border:#715668;
     --text-normal:#ffe9e9; --text-muted:#c19b99; }
-  </style><main id="light" class="oml-flowchart"></main><main id="dark" class="oml-flowchart"></main><section id="editor"></section>`);
+  </style><main id="light" class="oml-flowchart"></main><main id="dark" class="oml-flowchart"></main><section id="editor" class="markdown-source-view is-live-preview"></section>`);
   await page.addStyleTag({ content: await readFile(new URL('../styles.css', import.meta.url), 'utf8') });
   await page.addScriptTag({ content: script.outputFiles[0].text });
   const result = await page.evaluate(async (graph) => {
@@ -97,7 +100,7 @@ try {
     await page.locator('#dark').screenshot({ path: process.env.SCREENSHOTS + '/layout-dark.png' });
   }
   const cm = await page.evaluate((fixture) => {
-    const { EditorView, EditorState, Decoration, WidgetType, liveExtension, graphFences } = window.LayoutTest;
+    const { EditorView, EditorState, Decoration, WidgetType, liveExtension, graphFences, editorInfoField } = window.LayoutTest;
     const fence = String.fromCharCode(96).repeat(3);
     const sequence = fence + 'mermaid\nsequenceDiagram\n A->>B: Hello\n' + fence;
     const graph = fence + 'mermaid\n' + fixture.trimEnd() + '\n' + fence;
@@ -123,7 +126,7 @@ try {
       Decoration.replace({ widget: new FixtureWidget('Native flowchart'), block: true }).range(graphStart, graphStart + graph.length),
     ], true));
     const editor = new EditorView({
-      state: EditorState.create({ doc, extensions: [decoration, liveExtension(refreshers)] }),
+      state: EditorState.create({ doc, extensions: [decoration, editorInfoField, liveExtension(refreshers)] }),
       parent: document.querySelector('#editor'),
     });
     window.fixture = { editor, refreshers };
@@ -197,6 +200,32 @@ try {
   assert.deepEqual(parity.reading, parity.live, 'Reading view inherits the same theme as Live Preview');
   assert.match(parity.reading.font, /Georgia/);
   assert.equal(parity.rendered, 1, 'Unloaded sections cancel their insertion listener');
+
+  await page.evaluate(() => {
+    const { editor } = window.fixture;
+    const answer = '计算机硬件';
+    const from = editor.state.doc.toString().indexOf(answer);
+    editor.dispatch({ changes: { from, to: from + answer.length, insert: '⟦cloze⟧' + answer + '⟦/cloze⟧' } });
+  });
+  const previewCloze = page.locator('#editor .oml-cloze-editing');
+  await previewCloze.waitFor();
+  assert.equal(await previewCloze.getAttribute('role'), null);
+  assert.equal(await previewCloze.locator('.oml-cloze-line').evaluate(el=>getComputedStyle(el).visibility), 'visible');
+  assert.equal(await page.locator('#editor .oml-cloze-concealed').count(), 0);
+  assert.match(await page.locator('#editor .oml-live-output svg').textContent(), /计算机硬件/);
+  assert.doesNotMatch(await page.locator('#editor .oml-live-output svg').textContent(), /⟦cloze⟧/);
+
+  await page.evaluate(() => document.addEventListener('over04-cloze:query-v1', event => {
+    if (event.detail.sourcePath === 'fixture.md') event.detail.state = { enabled:true, hidden:true };
+  }));
+  await page.locator('#editor .oml-live-output .node > rect.label-container').first().click({position:{x:7,y:7}});
+  const fullscreenCloze = page.locator('dialog.oml-viewer [aria-pressed][role=button]');
+  await fullscreenCloze.waitFor();
+  assert.equal(await fullscreenCloze.getAttribute('aria-pressed'),'false');
+  await fullscreenCloze.locator('.oml-cloze-mask').click();
+  assert.equal(await fullscreenCloze.getAttribute('aria-pressed'),'true');
+  assert.equal(await previewCloze.getAttribute('role'), null);
+  await page.keyboard.press('Escape');
 
   await page.evaluate(() => {
     document.body.classList.add('theme-dark');

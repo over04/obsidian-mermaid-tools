@@ -1,4 +1,5 @@
 import mermaid, { type MermaidConfig } from 'mermaid';
+import { needsCompoundLayout } from './compound';
 
 export interface Palette {
   dark: boolean;
@@ -74,14 +75,14 @@ const renderPrefix = 'obsidian-mermaid-layout-' + Math.random().toString(36).sli
 
 export function renderGraph(source: string, palette: Palette): Promise<string> {
   const job = tail.then(async () => {
-    const config: MermaidConfig = {
+    const makeConfig = (compound: boolean): MermaidConfig => ({
       startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true,
-      maxTextSize: 50000, maxEdges: 500, layout: 'elk', look: 'classic', theme: 'base',
+      maxTextSize: 50000, maxEdges: 500, layout: compound ? 'dagre' : 'elk', look: 'classic', theme: 'base',
       secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'maxEdges', 'suppressErrorRendering',
         'layout', 'theme', 'themeVariables', 'themeCSS', 'htmlLabels', 'flowchart'],
       fontFamily: palette.font,
       elk: { mergeEdges: false, nodePlacementStrategy: 'NETWORK_SIMPLEX' },
-      flowchart: { nodeSpacing: 34, rankSpacing: 46, padding: 12, diagramPadding: 14, curve: 'rounded', useMaxWidth: false },
+      flowchart: { nodeSpacing: 34, rankSpacing: 46, padding: 12, diagramPadding: 14, curve: 'rounded', useMaxWidth: false, ...(compound ? { wrappingWidth: 400 } : {}) },
       themeVariables: {
         darkMode: palette.dark, background: palette.surface, primaryColor: palette.node, mainBkg: palette.node,
         primaryBorderColor: palette.border, nodeBorder: palette.border, primaryTextColor: palette.text,
@@ -89,9 +90,12 @@ export function renderGraph(source: string, palette: Palette): Promise<string> {
         defaultLinkColor: palette.line, edgeLabelBackground: palette.surface, clusterBkg: palette.alt,
         clusterBorder: palette.border, tertiaryColor: palette.alt, fontFamily: palette.font, fontSize: '15px',
       },
-    };
-    mermaid.initialize(config);
-    return (await mermaid.render(renderPrefix + '-' + ++sequence, source)).svg;
+    });
+    mermaid.initialize(makeConfig(false));
+    const compound = await needsCompoundLayout(source, mermaid.mermaidAPI);
+    if (compound) mermaid.initialize(makeConfig(true));
+    const { svg } = await mermaid.render(renderPrefix + '-' + ++sequence, source);
+    return compound ? svg.replace(/^<svg\b/, '<svg data-oml-compound=""') : svg;
   });
   tail = job.catch(() => {});
   return job;
