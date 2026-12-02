@@ -1,0 +1,33 @@
+name: Build plugin
+
+on:
+  push:
+    branches: [main]
+    paths: [manifest.json, package-lock.json, src/**, scripts/**, styles.css, tests/**, .github/workflows/build.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: npx playwright-core install --with-deps webkit
+      - run: npm test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-mermaid-layout
+          path: |
+            main.js
+            manifest.json
+            styles.css
+

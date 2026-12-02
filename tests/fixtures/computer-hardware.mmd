@@ -1,0 +1,39 @@
+flowchart TD
+  A[计算机硬件] --> B[CPU]
+  A --> C[主存储器]
+  A --> D[输入设备]
+  A --> E[输出设备]
+  A --> BUS[总线系统]
+  B --> F[数据通路]
+  B --> G[控制器]
+  B --> PB[处理器总线]
+  F --> H[运算器]
+  F --> I[寄存器组]
+  F --> J[内部总线]
+  F --> K[其他数据处理部件]
+  H --> L[ALU]
+  I --> M[通用寄存器]
+  I --> N[PC、IR 等专用寄存器]
+  K --> O[多路选择器、扩展器等]
+  G --> P[指令译码电路]
+  G --> Q[时序控制电路]
+  G --> R[控制信号生成电路]
+  BUS --> PB
+  BUS --> MB[存储器总线]
+  BUS --> BR[桥接器]
+  BUS --> IO[I/O 总线]
+  PB --> NB[北桥]
+  BR --> NB
+  BR --> SB[南桥]
+  NB --> MB
+  NB -->|高速总线| V[显卡]
+  NB -->|桥间总线| SB
+  MB --> C
+  SB --> IO
+  IO --> USB[USB 总线]
+  IO --> PCI[PCI 总线]
+  IO --> SATA[SATA 总线]
+  USB --> D
+  USB --> E
+  PCI --> X[扩展设备]
+  SATA --> W[外存储器]

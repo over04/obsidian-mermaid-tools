@@ -1,0 +1,23 @@
+.oml-flowchart {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding-block: 0.5em;
+}
+
+.oml-flowchart > svg {
+  display: block;
+  height: auto;
+  width: min(var(--oml-chart-width, 100%), max(100%, var(--oml-readable-width, 0px)));
+  max-width: none;
+  margin-inline: auto;
+}
+
+@media print {
+  .oml-flowchart { overflow: visible; }
+  .oml-flowchart > svg { width: min(100%, var(--oml-chart-width, 100%)); }
+}
+
+.oml-live-ready > :is(.mermaid, pre) {
+  display: none;
+}
