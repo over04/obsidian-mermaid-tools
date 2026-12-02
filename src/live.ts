@@ -1,4 +1,5 @@
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
+import { prepareCloze } from './cloze';
 import { isFlowchart, mountSvg, readPalette, renderGraph } from './render';
 
 export interface GraphFence { from: number; to: number; source: string }
@@ -98,7 +99,7 @@ export function liveExtension(themeListeners: ThemeListeners) {
           output.classList.add('oml-live-output', 'oml-flowchart');
           const id = ++this.count;
           this.nodes.set(widget, { output, source: block.source, palette: key, id });
-          void renderGraph(block.source, palette).then(svg => {
+          void renderGraph(prepareCloze(block.source).source, palette).then(svg => {
             if (this.destroyed || this.nodes.get(widget)?.id !== id || !this.view.contentDOM.contains(widget)) return;
             mountSvg(output, svg);
             if (!output.isConnected) widget.append(output);

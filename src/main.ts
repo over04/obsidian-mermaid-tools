@@ -2,6 +2,7 @@ import { MarkdownRenderChild, MarkdownView, Plugin, loadMermaid } from 'obsidian
 import { isFlowchart, mountSvg, readPalette, renderGraph } from './render';
 import { liveExtension } from './live';
 import { enableViewer } from './viewer';
+import { DiagramCloze, enhanceCloze, prepareCloze } from './cloze';
 
 let nativeId = 0;
 type Refreshable = () => void;
@@ -10,9 +11,12 @@ class Diagram extends MarkdownRenderChild {
   private generation = 0;
   private fingerprint = '';
   private cancelInsertion?: () => void;
+  private disposeCloze?: () => void;
+  private readonly cloze: DiagramCloze;
 
-  constructor(el: HTMLElement, private readonly source: string, private readonly themeListeners: Set<Refreshable>) {
+  constructor(el: HTMLElement, private readonly source: string, private readonly themeListeners: Set<Refreshable>, sourcePath: string) {
     super(el);
+    this.cloze = new DiagramCloze(el.ownerDocument, sourcePath);
   }
   private refresh = () => {
     const el = this.containerEl;
@@ -42,6 +46,7 @@ class Diagram extends MarkdownRenderChild {
     this.cancelInsertion = undefined;
     this.fingerprint = '';
     this.themeListeners.delete(this.refresh);
+    this.disposeCloze?.();
   }
 
   private async render(): Promise<void> {
@@ -53,15 +58,18 @@ class Diagram extends MarkdownRenderChild {
     const current = ++this.generation;
     try {
       try {
-        const output = await renderGraph(this.source, palette);
+        const clozes = prepareCloze(this.source, true);
+        const output = await renderGraph(clozes.source, palette);
         if (current !== this.generation) return;
-        mountSvg(el, output);
+        this.disposeCloze?.();
+        const svg = mountSvg(el, output);
         el.classList.add('oml-flowchart');
+        this.disposeCloze = enhanceCloze(svg, clozes.labels, this.cloze);
       } catch {
         // A flowchart outside ELK's supported subset can still use Obsidian's native renderer.
         const loaded = await loadMermaid();
         const native = loaded.default ?? loaded;
-        const output = await native.render('oml-native-' + ++nativeId, this.source);
+        const output = await native.render('oml-native-' + ++nativeId, prepareCloze(this.source).source);
         if (current !== this.generation) return;
         el.classList.remove('oml-flowchart');
         el.classList.add('mermaid');
@@ -99,7 +107,7 @@ export default class MermaidLayout extends Plugin {
         const output = container.ownerDocument.createElement('div');
         output.classList.add('block-language-mermaid');
         code.parentElement.replaceWith(output);
-        ctx.addChild(new Diagram(output, source, this.themeListeners));
+        ctx.addChild(new Diagram(output, source, this.themeListeners, ctx.sourcePath));
       }
     }, -100);
     this.registerEditorExtension(liveExtension(this.themeListeners));

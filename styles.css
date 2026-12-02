@@ -95,3 +95,17 @@ dialog.oml-viewer[open] { display: flex; flex-direction: column; }
 @media (pointer: coarse) {
   .oml-viewer-controls button { min-height: 44px; min-width: 44px; }
 }
+
+.oml-cloze-concealed { visibility: hidden; }
+.oml-cloze-disabled { display: none; }
+.oml-cloze-button { cursor: pointer; touch-action: manipulation; }
+.oml-cloze-button > .oml-cloze-mask {
+  fill: var(--background-modifier-border, #888);
+  stroke: var(--text-muted, #777);
+  stroke-width: .5px;
+  pointer-events: all;
+}
+.oml-cloze-button.oml-cloze-revealed > .oml-cloze-mask { fill: transparent; stroke: transparent; }
+.oml-cloze-button.oml-cloze-revealed > .oml-cloze-hint { visibility: hidden; }
+.oml-cloze-button > .oml-cloze-hint { fill: var(--text-normal, currentColor); pointer-events: none; }
+.oml-cloze-button:focus-visible > .oml-cloze-mask { stroke: var(--interactive-accent, currentColor); stroke-width: 1.5px; }

@@ -7,6 +7,13 @@
 - 阅读视图和实时预览使用同一套布局；原笔记里的 Mermaid 源码保持原样。
 - 点击图表进入全屏：手机双指缩放、单指拖动；桌面滚轮缩放、鼠标拖动。可一键适应屏幕或恢复原始比例。
 
+- 配合 [Cloze](https://github.com/over04/obsidian-cloze-plugin)，在阅读视图和全屏中点按流程图的节点或箭头标签来显示填空答案。两处同步显示状态，图形布局保持不变。
+
+```mermaid
+flowchart LR
+  A["⟦cloze⟧中央处理器⟦/cloze⟧"] -->|"⟦cloze:%E6%8F%90%E7%A4%BA⟧数据总线⟦/cloze⟧"| B["内存"]
+```
+
 ## Git 安装
 
 ```sh

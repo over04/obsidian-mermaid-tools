@@ -97,7 +97,7 @@ export function renderGraph(source: string, palette: Palette): Promise<string> {
   return job;
 }
 
-export function mountSvg(container: HTMLElement, source: string): void {
+export function mountSvg(container: HTMLElement, source: string): SVGSVGElement {
   const doc = container.ownerDocument;
   const parsed = new DOMParser().parseFromString(source, 'image/svg+xml');
   const root = parsed.documentElement;
@@ -130,6 +130,7 @@ export function mountSvg(container: HTMLElement, source: string): void {
     svg.style.setProperty('--oml-readable-width', Math.ceil(width * 0.70) + 'px');
   }
   container.replaceChildren(svg);
+  return svg;
 }
 function hasExternalCss(value: string): boolean {
   return /@import\b|url\(\s*['"]?\s*[^#\s'"]/i.test(value);

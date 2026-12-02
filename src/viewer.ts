@@ -1,3 +1,5 @@
+import { activateCloze, bindClozeCopy, clozeTarget } from './cloze';
+
 type Point = { x: number; y: number };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const center = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -50,6 +52,7 @@ class Viewer {
   private readonly content: HTMLDivElement;
   private readonly readout: HTMLOutputElement;
   private readonly observer: ResizeObserver;
+  private readonly disposeCloze: () => void;
   private width: number;
   private height: number;
   private scale = 1;
@@ -80,6 +83,7 @@ class Viewer {
     this.content.style.height = this.height + 'px';
     const { clone, originalsByCopy } = cloneDiagram(source);
     this.content.append(clone);
+    this.disposeCloze = bindClozeCopy(source, clone, originalsByCopy);
     this.stage.append(this.content);
     const controls = doc.createElement('div');
     controls.className = 'oml-viewer-controls';
@@ -126,6 +130,7 @@ class Viewer {
         event.stopPropagation();
         return;
       }
+      if (this.activateCloze(event)) return;
       const target = closestTarget(event)?.closest(interactive);
       if (!target || !clone.contains(target)) return;
       const original = originalsByCopy.get(target);
@@ -162,9 +167,16 @@ class Viewer {
 
   close() {
     this.observer.disconnect();
+    this.disposeCloze();
     this.dialog.close();
     this.dialog.remove();
     this.finished();
+  }
+
+  activateCloze(event: Event) {
+    if (this.suppressClick && !(event.type === 'click' && (event as MouseEvent).detail === 0)) return false;
+    const target = clozeTarget(closestTarget(event));
+    return !!target && this.stage.contains(target) && toggleCloze(event, target);
   }
 
   private localPoint(event: MouseEvent): Point {
@@ -260,9 +272,16 @@ class Viewer {
   }
 }
 
+function toggleCloze(event: Event, target: Element | undefined) {
+  if (!activateCloze(target)) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
+}
+
 export function enableViewer(doc: Document): () => void {
   let viewer: Viewer | undefined;
-  let touch: { id: number; x: number; y: number; startTime: number; svg: SVGSVGElement } | undefined;
+  let touch: { id: number; x: number; y: number; startTime: number; target: SVGSVGElement | Element } | undefined;
   const getDiagram = (event: Event): SVGSVGElement | undefined => {
     if (event.defaultPrevented || viewer) return;
     const target = closestTarget(event);
@@ -281,15 +300,25 @@ export function enableViewer(doc: Document): () => void {
   };
   const click = (event: MouseEvent) => {
     if (event.button !== 0 || event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return;
+    if (!viewer && toggleCloze(event, inlineCloze(event))) return;
     const svg = getDiagram(event);
     if (svg) open(event, svg);
+  };
+  const inlineCloze = (event: Event) => {
+    const target = clozeTarget(closestTarget(event));
+    return target?.closest('.markdown-preview-view') ? target : undefined;
+  };
+  const key = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (!event.repeat) toggleCloze(event, clozeTarget(closestTarget(event)));
+    else if (clozeTarget(closestTarget(event))) event.preventDefault();
   };
   // Mobile WebKit does not always emit click on SVG descendants. Recognize
   // a stationary, single-contact tap, cancelling native handling only then.
   const start = (event: TouchEvent) => {
     const first = event.touches[0];
-    const svg = event.touches.length === 1 && getDiagram(event);
-    touch = svg ? { id: first.identifier, x: first.clientX, y: first.clientY, startTime: event.timeStamp, svg } : undefined;
+    const target = event.touches.length === 1 && (viewer ? clozeTarget(closestTarget(event)) : inlineCloze(event) ?? getDiagram(event));
+    touch = target ? { id: first.identifier, x: first.clientX, y: first.clientY, startTime: event.timeStamp, target } : undefined;
   };
   const stay = (point: Touch | undefined) => !!point && !!touch &&
     point.identifier === touch.id && distance({ x: point.clientX, y: point.clientY }, touch) < 9;
@@ -298,19 +327,27 @@ export function enableViewer(doc: Document): () => void {
     if (event.touches.length !== 1 || !stay(event.touches[0])) cancel();
   };
   const end = (event: TouchEvent) => {
-    const svg = touch && !event.touches.length && event.changedTouches.length === 1 &&
-      event.timeStamp - touch.startTime <= 500 && stay(event.changedTouches[0]) && getDiagram(event) === touch.svg
-      ? touch.svg : undefined;
+    const candidate = touch && !event.touches.length && event.changedTouches.length === 1 &&
+      event.timeStamp - touch.startTime <= 500 && stay(event.changedTouches[0]) ? touch.target : undefined;
     cancel();
-    if (svg) open(event, svg);
+    if (!candidate) return;
+    if (viewer) {
+      if (clozeTarget(closestTarget(event)) === candidate) viewer.activateCloze(event);
+    } else if (inlineCloze(event) === candidate) toggleCloze(event, candidate);
+    else {
+      const svg = getDiagram(event);
+      if (svg === candidate) open(event, svg);
+    }
   };
   doc.addEventListener('click', click, true);
+  doc.addEventListener('keydown', key, true);
   doc.addEventListener('touchstart', start, { capture: true, passive: true });
   doc.addEventListener('touchmove', move, { capture: true, passive: true });
   doc.addEventListener('touchcancel', cancel, true);
   doc.addEventListener('touchend', end, { capture: true, passive: false });
   return () => {
     doc.removeEventListener('click', click, true);
+    doc.removeEventListener('keydown', key, true);
     doc.removeEventListener('touchstart', start, true);
     doc.removeEventListener('touchmove', move, true);
     doc.removeEventListener('touchcancel', cancel, true);
