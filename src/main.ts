@@ -9,11 +9,26 @@ type Refreshable = () => void;
 class Diagram extends MarkdownRenderChild {
   private generation = 0;
   private fingerprint = '';
+  private cancelInsertion?: () => void;
 
   constructor(el: HTMLElement, private readonly source: string, private readonly themeListeners: Set<Refreshable>) {
     super(el);
   }
-  private refresh = () => { void this.render(); };
+  private refresh = () => {
+    const el = this.containerEl;
+    if (!el.isConnected) {
+      // Obsidian post-processes detached Reading view sections before inserting them.
+      // Detached nodes cannot inherit the pane's theme variables.
+      this.cancelInsertion ??= el.onNodeInserted(() => {
+        this.cancelInsertion = undefined;
+        this.refresh();
+      }, true);
+      return;
+    }
+    this.cancelInsertion?.();
+    this.cancelInsertion = undefined;
+    void this.render();
+  };
 
   onload(): void {
     this.containerEl.classList.add('oml-render');
@@ -23,6 +38,9 @@ class Diagram extends MarkdownRenderChild {
 
   onunload(): void {
     this.generation++;
+    this.cancelInsertion?.();
+    this.cancelInsertion = undefined;
+    this.fingerprint = '';
     this.themeListeners.delete(this.refresh);
   }
 

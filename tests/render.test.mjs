@@ -8,10 +8,29 @@ const script = await build({
   stdin: { contents: `
     export { isFlowchart, readPalette, renderGraph, mountSvg } from './src/render.ts';
     export { liveExtension, graphFences } from './src/live.ts';
+    export { default as MermaidTools } from './src/main.ts';
     export { EditorView, Decoration, WidgetType } from '@codemirror/view';
     export { EditorState } from '@codemirror/state';
   `, resolveDir: process.cwd(), loader: 'ts' },
   bundle: true, write: false, format: 'iife', globalName: 'LayoutTest', platform: 'browser', target: 'es2020',
+  plugins: [{
+    name: 'obsidian-test-host',
+    setup(build) {
+      build.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'test-host' }));
+      build.onLoad({ filter: /.*/, namespace: 'test-host' }, () => ({ contents: `
+        export class MarkdownRenderChild { constructor(el) { this.containerEl = el; } }
+        export class MarkdownView {}
+        export class Plugin {
+          app = { workspace: { on() {}, onLayoutReady() {} } };
+          register() {}
+          registerEvent() {}
+          registerEditorExtension() {}
+          registerMarkdownPostProcessor(processor) { this.postProcess = processor; }
+        }
+        export async function loadMermaid() { throw new Error('Unexpected native fallback'); }
+      ` }));
+    },
+  }],
 });
 const engine = process.env.CHROMIUM ? chromium : webkit;
 const browser = await engine.launch(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : {});
@@ -19,7 +38,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1536, height: 1000 } });
   await page.setContent(`<!doctype html><style>
   body { --background-primary:#f4f2eb; --background-secondary:#eeebe1; --background-modifier-border:#c6bdad;
-    --text-normal:#26231e; --text-muted:#766e62; --font-text:system-ui; background:var(--background-primary); }
+    --text-normal:#26231e; --text-muted:#766e62; --font-text:Georgia, serif; background:var(--background-primary); }
   body.theme-dark { --background-primary:#201e21; --background-secondary:#362b34; --background-modifier-border:#715668;
     --text-normal:#ffe9e9; --text-muted:#c19b99; }
   </style><main id="light" class="oml-flowchart"></main><main id="dark" class="oml-flowchart"></main><section id="editor"></section>`);
@@ -126,6 +145,58 @@ try {
   assert.notEqual(ui.sequence, 'none');
   assert.equal(ui.enhanced, 'none');
   assert.equal(ui.nodes, 31);
+
+  // Obsidian invokes the actual reading postprocessor before inserting its section into the pane.
+  await page.evaluate(async (source) => {
+    HTMLElement.prototype.onNodeInserted = function (fn, once) {
+      const observer = new MutationObserver(() => {
+        if (!this.isConnected) return;
+        if (once) observer.disconnect();
+        fn();
+      });
+      observer.observe(this.ownerDocument, { childList: true, subtree: true });
+      return () => observer.disconnect();
+    };
+    const plugin = new window.LayoutTest.MermaidTools();
+    plugin.onload();
+    const mountSection = () => {
+      const section = document.createElement('div');
+      const pre = section.appendChild(document.createElement('pre'));
+      const code = pre.appendChild(document.createElement('code'));
+      code.className = 'language-mermaid';
+      code.textContent = source;
+      let child;
+      plugin.postProcess(section, { addChild(diagram) { child = diagram; diagram.onload(); } });
+      return { section, child };
+    };
+    const discarded = mountSection();
+    discarded.child.onunload();
+    const reading = mountSection();
+    const pane = document.body.appendChild(document.createElement('section'));
+    pane.className = 'markdown-preview-view markdown-rendered';
+    pane.id = 'reading';
+    // Drain the same renderer's queue so the old code has painted its detached fallback SVG.
+    await window.LayoutTest.renderGraph('graph LR\nA-->B', window.LayoutTest.readPalette(pane));
+    pane.append(reading.section, discarded.section);
+  }, fixture.trimEnd());
+  await page.locator('#reading .oml-flowchart > svg').waitFor();
+  const parity = await page.evaluate(() => {
+    const styleFor = (selector) => {
+      const svg = document.querySelector(selector);
+      return {
+        font: getComputedStyle(svg.querySelector('.node .label text')).fontFamily,
+        fill: getComputedStyle(svg.querySelector('.node rect')).fill,
+        stroke: getComputedStyle(svg.querySelector('path.flowchart-link, path[data-edge="true"]')).stroke,
+        viewBox: svg.getAttribute('viewBox'),
+      };
+    };
+    return { reading: styleFor('#reading .oml-flowchart > svg'),
+      live: styleFor('#editor .oml-live-output > svg'),
+      rendered: document.querySelectorAll('#reading .oml-flowchart > svg').length };
+  });
+  assert.deepEqual(parity.reading, parity.live, 'Reading view inherits the same theme as Live Preview');
+  assert.match(parity.reading.font, /Georgia/);
+  assert.equal(parity.rendered, 1, 'Unloaded sections cancel their insertion listener');
 
   await page.evaluate(() => {
     document.body.classList.add('theme-dark');
