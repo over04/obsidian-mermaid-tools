@@ -1,5 +1,5 @@
 import mermaid, { type MermaidConfig } from 'mermaid';
-import { needsCompoundLayout } from './compound';
+import { needsCenteredSubgraphLayout } from './compound';
 
 export interface Palette {
   dark: boolean;
@@ -81,8 +81,9 @@ export function renderGraph(source: string, palette: Palette): Promise<string> {
       secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'maxEdges', 'suppressErrorRendering',
         'layout', 'theme', 'themeVariables', 'themeCSS', 'htmlLabels', 'flowchart'],
       fontFamily: palette.font,
-      elk: { mergeEdges: false, nodePlacementStrategy: 'NETWORK_SIMPLEX' },
-      flowchart: { nodeSpacing: 34, rankSpacing: 46, padding: 12, diagramPadding: 14, curve: 'rounded', useMaxWidth: false, ...(compound ? { wrappingWidth: 400 } : {}) },
+      elk: { mergeEdges: false, preset: 'legacy' },
+      flowchart: { nodeSpacing: 34, rankSpacing: 46, padding: compound ? 12 : 24, diagramPadding: 14,
+        curve: 'rounded', useMaxWidth: false, wrappingWidth: 400 },
       themeVariables: {
         darkMode: palette.dark, background: palette.surface, primaryColor: palette.node, mainBkg: palette.node,
         primaryBorderColor: palette.border, nodeBorder: palette.border, primaryTextColor: palette.text,
@@ -92,7 +93,7 @@ export function renderGraph(source: string, palette: Palette): Promise<string> {
       },
     });
     mermaid.initialize(makeConfig(false));
-    const compound = await needsCompoundLayout(source, mermaid.mermaidAPI);
+    const compound = await needsCenteredSubgraphLayout(source, mermaid.mermaidAPI);
     if (compound) mermaid.initialize(makeConfig(true));
     const { svg } = await mermaid.render(renderPrefix + '-' + ++sequence, source);
     return compound ? svg.replace(/^<svg\b/, '<svg data-oml-compound=""') : svg;

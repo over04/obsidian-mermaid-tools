@@ -1,0 +1,141 @@
+flowchart TB
+    USER["用户进程<br/>open、read、write、close"]
+    USER --> VFS["虚拟文件系统 VFS<br/>统一文件访问接口"]
+
+    VFS --> FS["具体文件系统"]
+    FS --> EXT["EXT4"]
+    FS --> FAT["FAT"]
+    FS --> NTFS["NTFS"]
+
+    subgraph LOGIC["逻辑文件系统"]
+        direction TB
+
+        DIR["目录管理"]
+        FCB["FCB：文件控制块"]
+        LS["文件逻辑结构"]
+
+        DIR --> ENTRY["文件目录：由目录项组成"]
+        ENTRY --> TRAD["传统目录项<br/>完整 FCB"]
+        ENTRY --> UNIX["索引结点方式<br/>文件名 + inode 编号"]
+
+        TRAD --> FCB
+
+        FCB --> BASIC["基本信息<br/>文件名、类型、大小、数据块地址"]
+        FCB --> PERM["存取控制信息<br/>所有者、访问权限"]
+        FCB --> TIME["使用信息<br/>创建时间、修改时间等"]
+
+        FCB -->|分离文件名| INODE["inode：索引结点"]
+        UNIX -->|根据编号定位| INODE
+
+        INODE --> META["文件属性、权限、时间、数据块地址"]
+
+        LS --> LS1["无结构文件：字节流"]
+        LS --> LS2["结构文件：记录式文件"]
+    end
+
+    EXT --> LOGIC
+    FAT --> LOGIC
+    NTFS --> LOGIC
+
+    subgraph ORG["文件组织模块"]
+        direction TB
+
+        PHY["文件物理结构"]
+        PHY --> CONT["连续分配"]
+        PHY --> LINK["链接分配"]
+        PHY --> INDEX["索引分配"]
+
+        LINK --> IMP["隐式链接"]
+        LINK --> EXP["显式链接 FAT"]
+
+        MAP["地址映射<br/>逻辑块号 → 物理块号"]
+
+        CONT --> MAP
+        IMP --> MAP
+        EXP --> MAP
+        INDEX --> MAP
+
+        SPACE["外存空闲空间管理"]
+
+        subgraph S1["空闲表法"]
+            direction TB
+            T1["起始块号 10，块数 3"]
+            T2["起始块号 20，块数 2"]
+            T1 --> T3["空闲块 10、11、12"]
+            T2 --> T4["空闲块 20、21"]
+            T3 --> T5["适合连续空间分配"]
+            T4 --> T5
+        end
+
+        subgraph S2["空闲链表法"]
+            direction TB
+            L1["空闲盘块链"]
+            L1 --> L2["块 10 → 块 15 → 块 20"]
+            L2 --> L3["适合单块分配"]
+
+            L4["空闲盘区链"]
+            L4 --> L5["盘区 1 → 盘区 2 → 盘区 3"]
+            L5 --> L6["适合连续多块分配"]
+        end
+
+        subgraph S3["位示图法"]
+            direction TB
+            B1["块号：0 1 2 3 4 5 6 7"]
+            B1 --> B2["位图：1 0 1 0 0 1 1 0"]
+            B2 --> B3["假设 0 为空闲<br/>空闲块：1、3、4、7"]
+
+            B2 --> B4["N 个盘块需要 N bit<br/>占用 ⌈N/8⌉ 字节"]
+            B2 --> B5["每字 n 位，编号从 0 开始<br/>字号 i = ⌊b/n⌋<br/>位号 j = b mod n<br/>盘块号 b = in + j"]
+        end
+
+        subgraph S4["成组链接法"]
+            direction TB
+            G0["内存空闲块号栈"]
+            G0 --> G1["第 1 组空闲块号"]
+            G1 --> G2["第 2 组空闲块号"]
+            G2 --> G3["第 3 组空闲块号"]
+
+            G0 --> GA["分配：取出栈中块号<br/>组耗尽时载入下一组"]
+            G0 --> GR["回收：将块号压栈<br/>栈满时将当前组写入回收块"]
+        end
+
+        SPACE --> S1
+        SPACE --> S2
+        SPACE --> S3
+        SPACE --> S4
+
+        ALLOC["物理块分配与回收"]
+        S1 --> ALLOC
+        S2 --> ALLOC
+        S3 --> ALLOC
+        S4 --> ALLOC
+    end
+
+    LOGIC --> ORG
+    FCB -->|提供文件块地址信息| MAP
+    INODE -->|提供文件块地址信息| MAP
+    LS -->|提供文件逻辑组织方式| PHY
+
+    MAP --> BASE["基本文件系统<br/>发出物理块读写请求"]
+    ALLOC --> BASE
+
+    BASE --> IO["I/O 控制层<br/>设备驱动、中断处理"]
+    IO --> DISK["外存设备"]
+
+    subgraph STORAGE["磁盘中的文件系统结构"]
+        direction LR
+        BOOT["引导块"]
+        SUPER["超级块<br/>文件系统整体信息"]
+        FREE["空闲空间管理信息"]
+        NODES["FCB / inode 存储区域"]
+        BLOCK["文件数据块<br/>普通文件内容、目录内容"]
+    end
+
+    DISK --> STORAGE
+
+    SPACE -.->|维护| FREE
+    FCB -.->|存储| NODES
+    INODE -.->|存储| NODES
+    ENTRY -.->|目录内容| BLOCK
+    MAP -.->|定位| BLOCK
+    ALLOC -.->|分配与回收| BLOCK
