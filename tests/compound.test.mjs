@@ -17,7 +17,7 @@ const fixture = `flowchart TB
     K -->|硬件切换至用户态| F["继续执行用户程序"]`;
 const fileSystem = await readFile(new URL('./fixtures/file-system.mmd', import.meta.url), 'utf8');
 const script = await build({
-  stdin:{contents:"export * from './src/render.ts'; export * from './src/cloze.ts';",resolveDir:process.cwd()}, write: false, bundle: true, format: 'iife', globalName: 'CompoundTest',
+  stdin:{contents:"export * from './src/render.ts'; export * from './src/cloze.ts'; export * from './src/viewer.ts';",resolveDir:process.cwd()}, write: false, bundle: true, format: 'iife', globalName: 'CompoundTest',
 });
 const engine = process.env.CHROMIUM ? chromium : webkit;
 const browser = await engine.launch(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : {});
@@ -26,12 +26,12 @@ try {
   await page.setContent(`<!doctype html><style>body {
     --background-primary:#201e21; --background-secondary:#362b34; --background-secondary-alt:#28202e;
     --background-modifier-border:#715668; --text-normal:#ffe9e9; --text-muted:#c19b99;
-  }</style><body class="theme-dark"><main class="oml-flowchart"></main></body>`);
+  }</style><body class="theme-dark"><main class="markdown-preview-view"><div class="oml-flowchart"></div></main></body>`);
   await page.addStyleTag({content:await readFile(new URL('../styles.css',import.meta.url),'utf8')});
   await page.addScriptTag({ content: script.outputFiles[0].text });
   const results = await page.evaluate(async fixture => {
     const { mountSvg, readPalette, renderGraph, prepareCloze, enhanceCloze, DiagramCloze } = CompoundTest;
-    const output = document.querySelector('main');
+    const output = document.querySelector('.oml-flowchart');
     const palette = readPalette(output);
     const render = async source => mountSvg(output, await renderGraph(source, palette));
     const svg = await render(fixture);
@@ -94,9 +94,16 @@ try {
   assert.equal(results.remote, null);
 
   const layout = await page.evaluate(async source => {
-    const { mountSvg, readPalette, renderGraph } = CompoundTest;
-    const output = document.querySelector('main');
+    const { mountSvg, readPalette, renderGraph, enableViewer } = CompoundTest;
+    const output = document.querySelector('.oml-flowchart');
     const svg = mountSvg(output, await renderGraph(source, readPalette(output)));
+    const { width: nativeWidth, height: nativeHeight } = svg.viewBox.baseVal;
+    const sizes = [340, 720].map(width => {
+      output.style.width = width + 'px';
+      const bounds = svg.getBoundingClientRect();
+      return { width: bounds.width, height: bounds.height, scrollWidth: output.scrollWidth, paneWidth: output.clientWidth };
+    });
+    enableViewer(document);
     const groups = ['S1', 'S2', 'S3', 'S4'];
     const node = id => svg.querySelector('g.node[id*="-flowchart-' + id + '-"]');
     const routes = groups.flatMap(id => ['SPACE_' + id, id + '_ALLOC']).map(id =>
@@ -110,14 +117,20 @@ try {
       space: node('SPACE').getBoundingClientRect().toJSON(),
       alloc: node('ALLOC').getBoundingClientRect().toJSON(),
       labelRows: ['SPACE', 'T1', 'B1', 'B3', 'B5'].map(id => node(id).querySelectorAll('.label text tspan.row').length),
-      narrowOverflow: output.scrollWidth > output.clientWidth,
+      nativeWidth, nativeHeight, sizes,
       routes,
     };
   }, fileSystem);
   assert.ok(!layout.compound, 'Nested groups with boundary edges use ELK');
   assert.deepEqual([layout.nodeCount, layout.clusterCount, layout.edgeCount], [58, 7, 69]);
   assert.deepEqual(layout.labelRows, [1, 1, 1, 2, 4], 'Short labels and authored line breaks render intact');
-  assert.ok(layout.narrowOverflow, 'A large chart can scroll horizontally in a narrow reading pane');
+  assert.ok(layout.nativeWidth > 720, 'The fixture is wider than either pane');
+  for (const size of layout.sizes) {
+    assert.equal(size.width, size.paneWidth, 'The chart fits the available pane width');
+    assert.equal(size.scrollWidth, size.paneWidth, 'The chart creates no horizontal overflow');
+    assert.ok(Math.abs(size.height - size.width * layout.nativeHeight / layout.nativeWidth) < 1,
+      'Resizing the pane preserves the chart aspect ratio');
+  }
   assert.ok(layout.branches.every((branch, i) =>
     (i === 0 || layout.branches[i - 1].right < branch.left)
     && layout.space.bottom < branch.top && branch.bottom < layout.alloc.top),
@@ -140,8 +153,14 @@ try {
     }
   }
   assert.ok(layout.routes.some(path => path.includes('Q')), 'Turns have rounded corners');
+  await page.locator('main g.node[id*="-flowchart-USER-"]').click();
+  const fullscreen = page.locator('dialog.oml-viewer');
+  await fullscreen.getByRole('button', { name: 'Actual size' }).click();
+  const fullSize = await fullscreen.locator('.oml-viewer-diagram').boundingBox();
+  assert.ok(Math.abs(fullSize.width - layout.nativeWidth) < 1 && Math.abs(fullSize.height - layout.nativeHeight) < 1,
+    'Fullscreen can restore the chart to its native dimensions');
   console.log('PASS: centered compound groups, LR/RL child directions, natural labels, SVG text and theme');
-  console.log('PASS: nested file-system branches, rounded orthogonal routes, label breaks and narrow-pane scrolling');
+  console.log('PASS: nested file-system layout, responsive pane sizing and native fullscreen dimensions');
 } finally {
   await browser.close();
 }

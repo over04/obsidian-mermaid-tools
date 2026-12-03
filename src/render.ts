@@ -132,7 +132,6 @@ export function mountSvg(container: HTMLElement, source: string): SVGSVGElement 
     svg.removeAttribute('height');
     svg.style.removeProperty('max-width');
     svg.style.setProperty('--oml-chart-width', Math.ceil(width) + 'px');
-    svg.style.setProperty('--oml-readable-width', Math.ceil(width * 0.70) + 'px');
   }
   container.replaceChildren(svg);
   return svg;

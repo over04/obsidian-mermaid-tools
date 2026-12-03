@@ -193,11 +193,21 @@ try {
         viewBox: svg.getAttribute('viewBox'),
       };
     };
-    return { reading: styleFor('#reading .oml-flowchart > svg'),
-      live: styleFor('#editor .oml-live-output > svg'),
+    const reading = styleFor('#reading .oml-flowchart > svg');
+    const live = styleFor('#editor .oml-live-output > svg');
+    const fitsNarrowPane = ['#reading', '#editor'].map(selector => {
+      const pane = document.querySelector(selector);
+      pane.style.width = '320px';
+      const output = pane.querySelector('.oml-flowchart');
+      const fits = output.scrollWidth <= output.clientWidth && pane.scrollWidth <= pane.clientWidth;
+      pane.style.removeProperty('width');
+      return fits;
+    });
+    return { reading, live, fitsNarrowPane,
       rendered: document.querySelectorAll('#reading .oml-flowchart > svg').length };
   });
   assert.deepEqual(parity.reading, parity.live, 'Reading view inherits the same theme as Live Preview');
+  assert.deepEqual(parity.fitsNarrowPane, [true, true], 'Reading view and Live Preview fit their pane without horizontal scrolling');
   assert.match(parity.reading.font, /Georgia/);
   assert.equal(parity.rendered, 1, 'Unloaded sections cancel their insertion listener');
 
